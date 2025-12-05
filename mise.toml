@@ -1,0 +1,61 @@
+[env]
+# Load .env file
+_.file = ".env"
+
+[tools]
+# Python version
+python = "3.13"
+
+# Node.js for web tools (optional)
+# node = "20"
+
+[tasks.install]
+description = "Install Python dependencies"
+run = "uv sync"
+
+[tasks.train]
+description = "Train YOLOv11 segmentation model"
+run = """
+uv run yolo segment train \
+  data=AUTO_ANNOTATED_DATASET/data.yaml \
+  model=models/yolo11n-seg.pt \
+  epochs=100 \
+  imgsz=640
+"""
+
+[tasks.count]
+description = "Run ROI-based sheep counting on a video"
+run = "uv run python inference/count_sheep_roi.py"
+
+[tasks.serve]
+description = "Start local web server for tools"
+run = "python -m http.server 8000"
+
+[tasks.annotate]
+description = "Re-annotate dataset with SAM3"
+run = "uv run python scripts/annotation/reannotate_existing.py"
+
+[tasks.predict]
+description = "Run inference on video without ROI"
+run = """
+uv run yolo segment predict \
+  model=models/best.pt \
+  source=$1 \
+  save=True
+"""
+
+[tasks.validate]
+description = "Validate model on test set"
+run = """
+uv run yolo segment val \
+  model=models/best.pt \
+  data=AUTO_ANNOTATED_DATASET/data.yaml
+"""
+
+[tasks.clean]
+description = "Clean output and cache directories"
+run = """
+rm -rf output/*.mp4
+rm -rf runs/segment/predict*
+rm -rf __pycache__
+"""

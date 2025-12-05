@@ -1,13 +1,33 @@
-# Python-generated files
+# Python-generated# Python
 __pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
 
-# Virtual environments
-.venv
+# Project specific
+AUTO_ANNOTATED_DATASET/
+UNIFIED_SHEEP_DATASET/
+comparison_test/samples/
+comparison_test/sam3_results/
+comparison_test/moondream_results/
+comparison_test/manifest.json
+test_data/
+models/*.pt
+*.json
+output/
+
+# IDE
+.vscode/
+.idea/
+ 
+models
 
 
-output
+ models/*.pt
+ sheep_project/*.pt
+
+
+.env

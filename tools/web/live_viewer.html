@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live SAM3 Annotation Viewer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .status {
+            display: inline-block;
+            padding: 8px 16px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 20px;
+            margin-top: 10px;
+        }
+
+        .status.live {
+            background: #4caf50;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.7;
+            }
+        }
+
+        .gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 20px;
+            padding: 30px;
+        }
+
+        .image-card {
+            background: #f8f9fa;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            transition: transform 0.3s ease;
+        }
+
+        .image-card:hover {
+            transform: translateY(-5px);
+        }
+
+        .image-card img {
+            width: 100%;
+            height: 250px;
+            object-fit: cover;
+            cursor: pointer;
+        }
+
+        .image-info {
+            padding: 15px;
+        }
+
+        .image-name {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 5px;
+            font-size: 0.9em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .image-time {
+            color: #666;
+            font-size: 0.8em;
+        }
+
+        .controls {
+            padding: 20px 30px;
+            background: #f8f9fa;
+            border-top: 2px solid #e9ecef;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            font-size: 1em;
+            font-weight: 600;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .btn:hover {
+            background: #764ba2;
+            transform: translateY(-2px);
+        }
+
+        .btn.refresh {
+            background: #4caf50;
+        }
+
+        .btn.refresh:hover {
+            background: #45a049;
+        }
+
+        /* Zoom Modal */
+        .zoom-modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            cursor: zoom-out;
+        }
+
+        .zoom-modal.active {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .zoom-modal img {
+            max-width: 95%;
+            max-height: 95%;
+            object-fit: contain;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #666;
+        }
+
+        .empty-state h2 {
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔴 Live SAM3 Annotation Viewer</h1>
+            <p>Auto-refreshing visualization gallery</p>
+            <div class="status live" id="status">● LIVE</div>
+        </div>
+
+        <div id="gallery" class="gallery">
+            <div class="empty-state">
+                <h2>Waiting for visualizations...</h2>
+                <p>Visualizations will appear here as they are generated</p>
+                <p style="margin-top: 20px; color: #999;">Auto-refresh: every 5 seconds</p>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button class="btn refresh" onclick="loadImages()">🔄 Refresh Now</button>
+            <button class="btn" onclick="toggleAutoRefresh()">
+                <span id="autoRefreshText">⏸ Pause Auto-Refresh</span>
+            </button>
+            <span id="imageCount" style="color: #666; font-weight: 600;">0 visualizations</span>
+        </div>
+    </div>
+
+    <div class="zoom-modal" id="zoomModal">
+        <img id="zoomImage" src="" alt="Zoomed">
+    </div>
+
+    <script>
+        let autoRefresh = true;
+        let refreshInterval;
+        let loadedImages = new Set();
+
+        async function loadImages() {
+            try {
+                const response = await fetch('annotation_visualizations/');
+                const text = await response.text();
+
+                // Parse directory listing (simple approach)
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(text, 'text/html');
+                const links = doc.querySelectorAll('a');
+
+                const imageFiles = Array.from(links)
+                    .map(a => a.getAttribute('href'))
+                    .filter(href => href && /\.(png|jpg|jpeg)$/i.test(href))
+                    .filter(href => !href.startsWith('?') && !href.startsWith('/'));
+
+                if (imageFiles.length === 0) {
+                    return;
+                }
+
+                const gallery = document.getElementById('gallery');
+
+                // Clear empty state on first load
+                if (loadedImages.size === 0 && imageFiles.length > 0) {
+                    gallery.innerHTML = '';
+                }
+
+                // Add new images
+                imageFiles.forEach(filename => {
+                    if (!loadedImages.has(filename)) {
+                        loadedImages.add(filename);
+                        addImageCard(filename);
+                    }
+                });
+
+                // Update count
+                document.getElementById('imageCount').textContent =
+                    `${loadedImages.size} visualization${loadedImages.size !== 1 ? 's' : ''}`;
+
+            } catch (error) {
+                console.log('Waiting for visualization directory...');
+            }
+        }
+
+        function addImageCard(filename) {
+            const gallery = document.getElementById('gallery');
+            const card = document.createElement('div');
+            card.className = 'image-card';
+
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString();
+
+            card.innerHTML = `
+                <img src="annotation_visualizations/${filename}" 
+                     alt="${filename}" 
+                     onclick="zoomImage(this.src)">
+                <div class="image-info">
+                    <div class="image-name">${filename}</div>
+                    <div class="image-time">Generated at ${timeStr}</div>
+                </div>
+            `;
+
+            // Add to beginning of gallery (newest first)
+            gallery.insertBefore(card, gallery.firstChild);
+        }
+
+        function zoomImage(src) {
+            const zoomModal = document.getElementById('zoomModal');
+            const zoomImage = document.getElementById('zoomImage');
+            zoomImage.src = src;
+            zoomModal.classList.add('active');
+        }
+
+        document.getElementById('zoomModal').addEventListener('click', function () {
+            this.classList.remove('active');
+        });
+
+        function toggleAutoRefresh() {
+            autoRefresh = !autoRefresh;
+            const text = document.getElementById('autoRefreshText');
+            const status = document.getElementById('status');
+
+            if (autoRefresh) {
+                text.textContent = '⏸ Pause Auto-Refresh';
+                status.classList.add('live');
+                startAutoRefresh();
+            } else {
+                text.textContent = '▶ Resume Auto-Refresh';
+                status.classList.remove('live');
+                clearInterval(refreshInterval);
+            }
+        }
+
+        function startAutoRefresh() {
+            refreshInterval = setInterval(loadImages, 5000);
+        }
+
+        // Initial load and start auto-refresh
+        loadImages();
+        startAutoRefresh();
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'r' || e.key === 'R') {
+                loadImages();
+            } else if (e.key === ' ') {
+                e.preventDefault();
+                toggleAutoRefresh();
+            } else if (e.key === 'Escape') {
+                document.getElementById('zoomModal').classList.remove('active');
+            }
+        });
+    </script>
+</body>
+
+</html>

@@ -1,134 +1,118 @@
-# SAM3 Image Segmentation
+# Sheep Counting Platform
 
-This project uses Meta's SAM3 model to segment objects in images and generate YOLO training datasets.
+AI-powered sheep detection, segmentation, and counting using YOLOv11 + BoT-SORT tracking.
 
-## Use Cases
+## 🎯 Features
 
-- **Sheep herd counting** - Count sheep in pasture images
-- **Slaughtered chicken counting** - Count chickens in slaughterhouse processing lines
-- **Any object counting task** - Generate training data for custom YOLO models
+- **Segmentation Model**: YOLOv11n-seg trained on 8,976 images (97% mAP)
+- **ROI Counting**: Count sheep entering/exiting defined zones
+- **Camera Motion Compensation**: BoT-SORT tracker handles drone footage
+- **Web Tools**: ROI selector, annotation viewer
 
-## Setup
+## 📁 Project Structure
 
-1. **Install dependencies:**
-   ```bash
-   uv sync
-   ```
+```
+sam/
+├── configs/                 # Configuration files
+│   └── sheep_tracker.yaml   # BoT-SORT tracker config
+│
+├── inference/               # Counting & inference scripts
+│   ├── count_sheep_roi.py   # ROI-based counting
+│   └── count_sheep_botsort.py
+│
+├── models/                  # Trained model weights
+│   ├── best.pt              # YOLOv11n-seg (trained)
+│   └── yolo11n-seg.pt       # Base model
+│
+├── scripts/                 # Training & annotation scripts
+│   ├── annotation/          # SAM3 annotation pipeline
+│   ├── counting/            # Counting utilities
+│   ├── training/            # Training scripts
+│   └── utils/               # Helper utilities
+│
+├── tools/web/               # Web-based tools
+│   ├── roi_selector.html    # Interactive ROI editor
+│   ├── review_annotations.html
+│   └── live_viewer.html
+│
+├── test_data/               # Test videos & images
+├── output/                  # Processing outputs
+├── AUTO_ANNOTATED_DATASET/  # Training dataset
+└── UNIFIED_SHEEP_DATASET/   # Raw dataset
+```
 
-2. **Accept SAM3 model terms:**
-   - Visit https://huggingface.co/facebook/sam3
-   - Click "Agree and access repository"
-   - You need to share your contact information to access the model
+## 🚀 Quick Start
 
-3. **Login to Hugging Face (if needed):**
-   ```bash
-   huggingface-cli login
-   ```
-
-## Usage
-
-### Single Image Segmentation
-
-Segment objects in a single image:
+### 1. Count Sheep with ROI
 
 ```bash
-# Basic usage with visualization
-uv run segment_image.py --image photo.jpg --prompt "sheep" --visualize
+# Define ROI via web tool
+python -m http.server 8000
+# Open: http://localhost:8000/tools/web/roi_selector.html
+# Save roi_config.json to configs/
 
-# Save individual masks
-uv run segment_image.py --image photo.jpg --prompt "chicken" --visualize --save-masks
-
-# Custom thresholds and max size
-uv run segment_image.py --image photo.jpg --prompt "sheep" --threshold 0.3 --max-size 640 --visualize
+# Run counting
+uv run python inference/count_sheep_roi.py test_data/videos/sheep.mp4 \
+  --roi configs/roi_config.json \
+  --output output/result.mp4
 ```
 
-### Generate YOLO Dataset (Batch Processing)
-
-Process multiple images and create a YOLO-format dataset for training:
+### 2. Simple Tracking (No ROI)
 
 ```bash
-# Sheep counting dataset
-uv run generate_yolo_dataset.py --images-dir sheep_images/ --prompt "sheep" --output-dir sheep_dataset/
-
-# Chicken counting dataset
-uv run generate_yolo_dataset.py --images-dir chicken_images/ --prompt "chicken" --output-dir chicken_dataset/
-
-# Without saving masks (saves space)
-uv run generate_yolo_dataset.py --images-dir images/ --prompt "sheep" --output-dir dataset/ --no-masks
+uv run python inference/count_sheep_botsort.py test_data/videos/sheep.mp4 \
+  --output output/tracked.mp4
 ```
 
-The script will:
-- Process all images in the input directory
-- Split into 80% train / 20% validation
-- Generate YOLO-format annotations (bounding boxes)
-- Optionally save segmentation masks
-- Create `data.yaml` configuration file
+## ⚙️ Configuration
 
-### Train YOLO Model
+### Tracker Config (`configs/sheep_tracker.yaml`)
 
-After generating the dataset, train a YOLO model:
+Key settings for drone footage:
+- `gmc_method: sparseOptFlow` - Camera motion compensation
+- `with_reid: false` - Disabled (sheep look identical)
+- `track_buffer: 30` - Frames to keep lost tracks
 
+### ROI Config (`configs/roi_config.json`)
+
+```json
+{
+  "points": [[x1,y1], [x2,y2], [x3,y3], [x4,y4]],
+  "count_mode": "entry"  // entry, exit, or both
+}
+```
+
+## 📊 Model Performance
+
+| Metric | Value |
+|--------|-------|
+| mAP@0.5 (Box) | 97.2% |
+| mAP@0.5 (Mask) | 94.5% |
+| Precision | 95% |
+| Recall | 96% |
+| Inference Speed | ~30 FPS |
+
+## 🛠️ Development
+
+### Re-train Model
 ```bash
-# Install ultralytics
-pip install ultralytics
-
-# Train YOLO model
-yolo detect train data=sheep_dataset/data.yaml model=yolo11n.pt epochs=100 imgsz=640
+uv run yolo segment train \
+  data=AUTO_ANNOTATED_DATASET/data.yaml \
+  model=models/yolo11n-seg.pt \
+  epochs=100 imgsz=640
 ```
 
-## Command-Line Arguments
-
-### segment_image.py
-
-- `--image, -i`: Path to input image (required)
-- `--prompt, -p`: Text description of objects to segment (required)
-- `--output, -o`: Output directory (default: `output/`)
-- `--threshold`: Confidence threshold (default: 0.5)
-- `--mask-threshold`: Mask binarization threshold (default: 0.5)
-- `--max-size`: Maximum image dimension (default: 800)
-- `--visualize, -v`: Save visualization with colored outlines
-- `--save-masks`: Save individual mask files
-- `--device`: Device to use - `cuda` or `cpu`
-
-### generate_yolo_dataset.py
-
-- `--images-dir, -i`: Directory containing input images (required)
-- `--prompt, -p`: Text description of objects (required)
-- `--output-dir, -o`: Output directory for dataset (required)
-- `--threshold`: Confidence threshold (default: 0.5)
-- `--mask-threshold`: Mask binarization threshold (default: 0.5)
-- `--max-size`: Maximum image dimension (default: 800)
-- `--no-masks`: Don't save individual mask files
-- `--device`: Device to use - `cuda` or `cpu`
-
-## Output Structure
-
-### Single Image
-```
-output/
-├── image_name_visualization.png  # Visualization with outlines and counter
-└── image_name_metadata.txt       # Bounding boxes and scores
+### Generate Annotations (SAM3)
+```bash
+uv run python scripts/annotation/reannotate_existing.py
 ```
 
-### YOLO Dataset
-```
-dataset/
-├── images/
-│   ├── train/          # 80% of images
-│   └── val/            # 20% of images
-├── labels/
-│   ├── train/          # YOLO format annotations
-│   └── val/
-├── masks/              # Optional segmentation masks
-│   ├── train/
-│   └── val/
-└── data.yaml           # YOLO configuration
-```
+## 📝 Requirements
 
-## Notes
+- Python 3.11+
+- CUDA GPU (recommended)
+- Dependencies: `uv sync` or `pip install -r requirements.txt`
 
-- First run will download the SAM3 model (~3.4GB)
-- GPU with 16GB VRAM recommended
-- Images are automatically resized to fit memory
-- Supports JPG, PNG, BMP, TIFF, WEBP formats
-- YOLO format: `class_id x_center y_center width height` (normalized)
+## 📄 License
+
+MIT

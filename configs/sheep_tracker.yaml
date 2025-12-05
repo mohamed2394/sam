@@ -1,0 +1,32 @@
+# BoT-SORT Tracker Configuration for Sheep Counting
+# Optimized for drone footage with homogenous objects
+
+# Tracker type
+tracker_type: botsort
+
+# Camera Motion Compensation (CRITICAL for drone footage)
+gmc_method: sparseOptFlow  # Use optical flow to detect camera movement
+
+# Detection matching
+track_high_thresh: 0.5      # High confidence threshold
+track_low_thresh: 0.1       # Low confidence threshold for track recovery
+new_track_thresh: 0.6       # Threshold for creating new tracks
+track_buffer: 30            # Frames to keep lost tracks (1 second at 30fps)
+match_thresh: 0.8           # IoU threshold for matching
+
+# Motion model (Kalman filter)
+kalman_format: 'xywh'       # Use center + size format
+std_weight_position: 0.05   # Position uncertainty
+std_weight_velocity: 0.00625  # Velocity uncertainty
+
+# Re-ID settings (DISABLED for homogenous sheep)
+with_reid: false            # Disable appearance-based Re-ID
+proximity_thresh: 0.5       # Spatial proximity threshold
+appearance_thresh: 0.25     # Not used when with_reid=false
+
+# Occlusion handling
+min_box_area: 10            # Minimum detection area (pixels)
+aspect_ratio_thresh: 1.6    # Max aspect ratio before rejection
+
+# Advanced
+fuse_score: true            # Fuse detection scores with track scores

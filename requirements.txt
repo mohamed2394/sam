@@ -4,3 +4,8 @@ pillow>=10.0.0
 numpy>=1.24.0
 matplotlib>=3.7.0
 accelerate>=0.20.0
+ultralytics
+opencv-python
+moondream
+python-dotenv
+shapely

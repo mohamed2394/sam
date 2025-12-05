@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ROI Selector</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 30px;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        .instructions {
+            color: #666;
+            margin-bottom: 20px;
+        }
+
+        .canvas-container {
+            position: relative;
+            display: inline-block;
+            border: 2px solid #667eea;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            font-size: 1em;
+            font-weight: 600;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #764ba2;
+        }
+
+        .btn-danger {
+            background: #e74c3c;
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background: #c0392b;
+        }
+
+        .btn-success {
+            background: #27ae60;
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #1e8449;
+        }
+
+        select,
+        input {
+            padding: 10px 15px;
+            font-size: 1em;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+        }
+
+        .output {
+            margin-top: 20px;
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+        }
+
+        pre {
+            background: #2d2d2d;
+            color: #fff;
+            padding: 15px;
+            border-radius: 8px;
+            overflow-x: auto;
+        }
+
+        .point-list {
+            margin-top: 10px;
+            color: #666;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>🎯 ROI Selector</h1>
+        <p class="instructions">
+            1. Select a video frame image below<br>
+            2. Click to define ROI polygon points<br>
+            3. Click "Generate Config" to get the JSON configuration
+        </p>
+
+        <input type="file" id="imageInput" accept="image/*" style="margin-bottom: 15px;">
+
+        <div class="canvas-container">
+            <canvas id="canvas" width="800" height="600"></canvas>
+        </div>
+
+        <div class="point-list" id="pointList">Points: None</div>
+
+        <div class="controls">
+            <select id="countMode">
+                <option value="entry">Count on Entry</option>
+                <option value="exit">Count on Exit</option>
+                <option value="both">Count Both</option>
+            </select>
+            <button class="btn btn-danger" onclick="resetPoints()">Reset Points</button>
+            <button class="btn btn-primary" onclick="undoLastPoint()">Undo Last</button>
+            <button class="btn btn-success" onclick="generateConfig()">Generate Config</button>
+            <button class="btn btn-primary" onclick="downloadConfig()">Download JSON</button>
+        </div>
+
+        <div class="output" id="output" style="display: none;">
+            <h3>ROI Configuration</h3>
+            <pre id="configOutput"></pre>
+            <p style="margin-top: 10px; color: #666;">
+                Save this as <code>roi_config.json</code> and use with:
+                <br><code>uv run python count_sheep_roi.py video.mp4 --roi roi_config.json --output result.mp4</code>
+            </p>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let points = [];
+        let image = null;
+
+        // Load image
+        document.getElementById('imageInput').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    image = new Image();
+                    image.onload = () => {
+                        canvas.width = image.width;
+                        canvas.height = image.height;
+                        redraw();
+                    };
+                    image.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Add point on click
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            const x = Math.round((e.clientX - rect.left) * scaleX);
+            const y = Math.round((e.clientY - rect.top) * scaleY);
+            points.push([x, y]);
+            redraw();
+            updatePointList();
+        });
+
+        function redraw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw image
+            if (image) {
+                ctx.drawImage(image, 0, 0);
+            } else {
+                ctx.fillStyle = '#f0f0f0';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#999';
+                ctx.font = '20px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('Load an image or video frame', canvas.width / 2, canvas.height / 2);
+            }
+
+            // Draw polygon
+            if (points.length > 0) {
+                ctx.beginPath();
+                ctx.moveTo(points[0][0], points[0][1]);
+                for (let i = 1; i < points.length; i++) {
+                    ctx.lineTo(points[i][0], points[i][1]);
+                }
+                ctx.closePath();
+
+                // Fill
+                ctx.fillStyle = 'rgba(0, 255, 255, 0.3)';
+                ctx.fill();
+
+                // Stroke
+                ctx.strokeStyle = '#00ffff';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+
+                // Draw points
+                points.forEach((p, i) => {
+                    ctx.beginPath();
+                    ctx.arc(p[0], p[1], 8, 0, Math.PI * 2);
+                    ctx.fillStyle = '#ff0000';
+                    ctx.fill();
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 12px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(i + 1, p[0], p[1] + 4);
+                });
+            }
+        }
+
+        function updatePointList() {
+            const el = document.getElementById('pointList');
+            if (points.length === 0) {
+                el.textContent = 'Points: None';
+            } else {
+                el.textContent = `Points (${points.length}): ${points.map((p, i) => `${i + 1}:(${p[0]},${p[1]})`).join(' ')}`;
+            }
+        }
+
+        function resetPoints() {
+            points = [];
+            redraw();
+            updatePointList();
+            document.getElementById('output').style.display = 'none';
+        }
+
+        function undoLastPoint() {
+            if (points.length > 0) {
+                points.pop();
+                redraw();
+                updatePointList();
+            }
+        }
+
+        function generateConfig() {
+            if (points.length < 3) {
+                alert('Need at least 3 points to define a polygon');
+                return;
+            }
+
+            const config = {
+                points: points,
+                count_mode: document.getElementById('countMode').value
+            };
+
+            document.getElementById('configOutput').textContent = JSON.stringify(config, null, 2);
+            document.getElementById('output').style.display = 'block';
+        }
+
+        function downloadConfig() {
+            if (points.length < 3) {
+                alert('Need at least 3 points to define a polygon');
+                return;
+            }
+
+            const config = {
+                points: points,
+                count_mode: document.getElementById('countMode').value
+            };
+
+            const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'roi_config.json';
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // Initial draw
+        redraw();
+    </script>
+</body>
+
+</html>

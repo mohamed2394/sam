@@ -56,11 +56,15 @@ def segment_image(image_path, text_prompt, model, processor, device, threshold=0
         outputs = model(**inputs)
     
     # Post-process results
+    # IMPORTANT: We must pass the ORIGINAL image size here so the processor scales boxes back up
+    # The processor expects target_sizes to be (height, width)
+    target_sizes = [(original_size[1], original_size[0])] # (H, W)
+    
     results = processor.post_process_instance_segmentation(
         outputs,
         threshold=threshold,
         mask_threshold=mask_threshold,
-        target_sizes=inputs.get("original_sizes").tolist()
+        target_sizes=target_sizes
     )[0]
     
     return {
@@ -175,8 +179,10 @@ def process_dataset(images_dir, prompt, output_dir, model, processor, device,
     
     # Get all image files
     image_extensions = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.webp'}
-    image_files = [f for f in images_dir.iterdir() 
-                   if f.suffix.lower() in image_extensions]
+    image_files = []
+    for ext in image_extensions:
+        image_files.extend(images_dir.rglob(f"*{ext}"))
+        image_files.extend(images_dir.rglob(f"*{ext.upper()}"))
     
     if not image_files:
         print(f"No images found in {images_dir}")
